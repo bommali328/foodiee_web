@@ -486,11 +486,11 @@ function SafeProfileMap({ centerLat, centerLng, satelliteView, onPickLatLng, pin
         <TileLayer
           key={satelliteView ? 'sat' : 'street'}
           url={
-            satelliteView
-              ? 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-              : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
-          }
-          attribution="&copy; OpenStreetMap contributors &copy; CARTO"
+  satelliteView
+    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+    : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+}
+attribution="Tiles &copy; Esri &copy; OpenStreetMap contributors"
         />
         <RecenterMapView
           lat={Number(centerLat) || 19.105061}
@@ -543,8 +543,9 @@ function LeafletMapBox({ lat, lng, satellite, onPick }) {
       map.removeLayer(layerInstanceRef.current);
     }
     const tileUrl = satellite
-      ? 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+  : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+
     layerInstanceRef.current = L.tileLayer(tileUrl, {
       attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
     }).addTo(map);
@@ -942,27 +943,36 @@ const [referralHistory, setReferralHistory] = useState(() => {
   const [authName, setAuthName] = useState('');
   const [authMobile, setAuthMobile] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authReferralCode, setAuthReferralCode] = useState('');
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
   const [pendingCheckoutAfterAuth, setPendingCheckoutAfterAuth] = useState(false);
 
-  const saveCustomerToDatabase = async ({ name, mobile, password = '', mode = 'login' }) => {
-    const cleanMob = String(mobile || '').replace(/\D/g, '').slice(-10);
-    const cleanName = String(name || 'Customer').trim() || 'Customer';
+ const saveCustomerToDatabase = async ({
+  name,
+  mobile,
+  password = '',
+  mode = 'login',
+  referralCode = '',
+}) => {
+  const cleanMob = String(mobile || '').replace(/\D/g, '').slice(-10);
+  const cleanName = String(name || 'Customer').trim() || 'Customer';
+  const cleanRef = String(referralCode || '').trim().toUpperCase();
 
-    const primaryUrl = mode === 'register' ? '/api/auth/register' : '/api/customer/profile';
-    const primaryMethod = mode === 'register' ? 'POST' : 'PUT';
+  const primaryUrl = mode === 'register' ? '/api/auth/register' : '/api/customer/profile';
+  const primaryMethod = mode === 'register' ? 'POST' : 'PUT';
 
-    const res = await fetch(`${API_BASE_URL}${primaryUrl}`, {
-      method: primaryMethod,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: cleanName,
-        fullName: cleanName,
-        mobile: cleanMob,
-        role: 'customer',
-        ...(password ? { password } : {}),
-      }),
-    });
+  const res = await fetch(`${API_BASE_URL}${primaryUrl}`, {
+    method: primaryMethod,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: cleanName,
+      fullName: cleanName,
+      mobile: cleanMob,
+      role: 'customer',
+      ...(password ? { password } : {}),
+      ...(mode === 'register' && cleanRef ? { referralCode: cleanRef } : {}),
+    }),
+  });
 
     if (!res.ok) {
       const fallbackRes = await fetch(`${API_BASE_URL}/api/auth/login`, {
@@ -997,13 +1007,13 @@ const [referralHistory, setReferralHistory] = useState(() => {
 
     setIsAuthSubmitting(true);
     try {
-      await saveCustomerToDatabase({
-        name: cleanName || 'Customer',
-        mobile: cleanMob,
-        password: authPassword,
-        mode: authMode,
-      });
-
+     await saveCustomerToDatabase({
+  name: cleanName || 'Customer',
+  mobile: cleanMob,
+  password: authPassword,
+  mode: authMode,
+  referralCode: authReferralCode,
+});
       const updatedAddr = {
         ...address,
         name: cleanName || address?.name || 'Customer',
@@ -1420,10 +1430,15 @@ const [referralHistory, setReferralHistory] = useState(() => {
 
     loadShopsFirst();
     const bgTimer = setTimeout(loadItemsInBackground, 200);
-    const interval = setInterval(() => {
+     const interval = setInterval(() => {
+    if (document.visibilityState === 'visible') {
       loadShopsFirst();
-      loadItemsInBackground();
-    }, 30000);
+      if (activeTab === 'history' || activeTab === 'wallet' || activeTab === 'offers') {
+        syncCustomerOrdersAndWallet(address.mobile);
+      }
+    }
+  }, 60000);
+
 
     return () => {
       cancelled = true;
@@ -1795,17 +1810,39 @@ const [referralHistory, setReferralHistory] = useState(() => {
       },
       ...prev,
     ]);
-    setScratchCards((prev) =>
-      prev.map((c) =>
-        String(c.id) === String(activeScratchCard.id) ? { ...c, isScratched: true } : c
-      )
-    );
+       const cleanMob = String(address?.mobile || '').replace(/\D/g, '').slice(-10);
+    const claimedAt = new Date().toLocaleString();
     const refId = `SCRATCH_${activeScratchCard.id || Date.now()}`;
+
+    setScratchCards((prev) => {
+      const next = prev.map((c) =>
+        String(c.id) === String(activeScratchCard.id)
+          ? { ...c, isScratched: true, claimedAt }
+          : c
+      );
+      try {
+        localStorage.setItem('foodiee_web_scratch_cards', JSON.stringify(next));
+        if (/^\d{10}$/.test(cleanMob)) {
+          localStorage.setItem(
+            `foodiee_web_scratch_cards_${cleanMob}`,
+            JSON.stringify(next)
+          );
+        }
+      } catch {}
+      return next;
+    });
+
     setActiveScratchCard(null);
     setScratchProgress(0);
-    creditWalletInDb(address?.mobile, amt, 'Scratch Card Win', refId);
     toast.success(`🎉 ₹${amt} added to wallet!`);
-  };
+
+   if (/^\d{10}$/.test(cleanMob)) {
+  creditWalletInDb(cleanMob, amt, 'Scratch Card Win', refId).then(() =>
+    loadMobileScratchCards(cleanMob)
+  );
+}
+};
+
   useEffect(() => {
     if (!activeScratchCard || activeScratchCard.isScratched) return;
     const canvas = canvasRef.current;
@@ -2185,16 +2222,16 @@ const [referralHistory, setReferralHistory] = useState(() => {
               </button>
             </div>
 
-            {authMode === 'register' && (
-              <input
-                type="text"
-                value={authName}
-                onChange={(e) => setAuthName(e.target.value)}
-                placeholder="Full Name"
-                className="w-full bg-slate-800 border border-slate-700 px-3 py-2.5 rounded-xl outline-none"
-                required
-              />
-            )}
+           {authMode === 'register' && (
+  <input
+    type="text"
+    value={authReferralCode}
+    onChange={(e) => setAuthReferralCode(e.target.value.toUpperCase())}
+    placeholder="Referral Code (Optional, e.g. FOOD12345)"
+    className="w-full bg-slate-800 border border-slate-700 px-3 py-2.5 rounded-xl outline-none uppercase font-mono"
+  />
+)}
+
 
             <input
               type="tel"
@@ -2485,6 +2522,39 @@ const [referralHistory, setReferralHistory] = useState(() => {
                   {activeTrackingOrder.status}
                 </span>
               </div>
+
+              {(() => {
+                const otp =
+                  activeTrackingOrder?.deliveryOtp ||
+                  activeTrackingOrder?.otp ||
+                  activeTrackingOrder?.pickupOtp ||
+                  activeTrackingOrder?.delivery_otp;
+
+                const statusText = String(activeTrackingOrder?.status || '').toUpperCase();
+                const showOtpBox =
+                  Boolean(otp) ||
+                  statusText.includes('OUT_FOR_DELIVERY') ||
+                  statusText.includes('PICKED') ||
+                  statusText.includes('ASSIGNED');
+
+                if (!showOtpBox) return null;
+
+                return (
+                  <div className="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-black uppercase text-amber-300">
+                        Delivery Partner OTP
+                      </p>
+                      <p className="text-[11px] text-slate-300">
+                        Order deliver అయినప్పుడు rider కి ఈ OTP చెప్పండి
+                      </p>
+                    </div>
+                    <span className="font-mono text-lg font-black tracking-widest text-amber-300 bg-slate-950 px-3.5 py-1.5 rounded-xl border border-amber-500/40">
+                      {otp || 'Pending'}
+                    </span>
+                  </div>
+                );
+              })()}
 
                            <div className="w-full h-64 sm:h-80 rounded-2xl overflow-hidden border border-slate-700">
                 <LeafletMapBox
@@ -3799,18 +3869,52 @@ const [referralHistory, setReferralHistory] = useState(() => {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const amt = parseFloat(addAmountInput);
-                      if (!amt || amt <= 0) return toast.error('Enter valid amount');
-                      setWalletBalance((prev) => prev + amt);
-                      setPaymentHistory((prev) => [
-                        { id: `TOPUP_${Date.now()}`, type: 'CREDIT', method: 'Wallet Top-up', amount: amt, date: new Date().toLocaleString(), status: 'Success' },
-                        ...prev,
-                      ]);
-                      setAddAmountInput('');
-                      setIsAddMoneyModalOpen(false);
-                      toast.success(`₹${amt} added!`);
-                    }}
+                    onClick={async () => {
+  const amt = parseFloat(addAmountInput);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    toast.error('Enter valid amount');
+    return;
+  }
+
+  const txnId = `TOPUP_${Date.now()}`;
+  const cleanMob = String(address?.mobile || '').replace(/\D/g, '').slice(-10);
+
+  setWalletBalance((prev) => {
+    const nextBal = Number(prev || 0) + amt;
+    try {
+      localStorage.setItem('foodiee_web_wallet', String(nextBal));
+      localStorage.setItem('foodieewallet', String(nextBal));
+    } catch {}
+    return nextBal;
+  });
+
+  setPaymentHistory((prev) => {
+    const nextTx = [
+      {
+        id: txnId,
+        type: 'CREDIT',
+        method: 'Wallet Top-up',
+        amount: amt,
+        date: new Date().toLocaleString(),
+        status: 'Success',
+      },
+      ...prev,
+    ];
+    try {
+      localStorage.setItem('foodiee_web_wallet_history', JSON.stringify(nextTx));
+    } catch {}
+    return nextTx;
+  });
+
+  setAddAmountInput('');
+  setIsAddMoneyModalOpen(false);
+  toast.success(`₹${amt} added!`);
+
+  if (/^\d{10}$/.test(cleanMob)) {
+    await creditWalletInDb(cleanMob, amt, 'Wallet Top-up', txnId);
+  }
+}}
+
                     className="flex-1 bg-emerald-600 text-white py-2.5 rounded-xl font-black cursor-pointer"
                   >
                     Add to Wallet
