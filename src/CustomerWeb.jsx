@@ -2200,7 +2200,7 @@ const [referralHistory, setReferralHistory] = useState(() => {
 
             <Toaster />
 
-      {showAuthModal && (
+            {showAuthModal && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <form
             onSubmit={handleCustomerAuthSubmit}
@@ -2222,16 +2222,16 @@ const [referralHistory, setReferralHistory] = useState(() => {
               </button>
             </div>
 
-           {authMode === 'register' && (
-  <input
-    type="text"
-    value={authReferralCode}
-    onChange={(e) => setAuthReferralCode(e.target.value.toUpperCase())}
-    placeholder="Referral Code (Optional, e.g. FOOD12345)"
-    className="w-full bg-slate-800 border border-slate-700 px-3 py-2.5 rounded-xl outline-none uppercase font-mono"
-  />
-)}
-
+            {authMode === 'register' && (
+              <input
+                type="text"
+                value={authName}
+                onChange={(e) => setAuthName(e.target.value)}
+                placeholder="Customer Full Name"
+                className="w-full bg-slate-800 border border-slate-700 px-3 py-2.5 rounded-xl outline-none"
+                required
+              />
+            )}
 
             <input
               type="tel"
@@ -2247,9 +2247,20 @@ const [referralHistory, setReferralHistory] = useState(() => {
               type="password"
               value={authPassword}
               onChange={(e) => setAuthPassword(e.target.value)}
-              placeholder="Password"
+              placeholder={authMode === 'register' ? 'Create Password (min 4 chars)' : 'Password'}
               className="w-full bg-slate-800 border border-slate-700 px-3 py-2.5 rounded-xl outline-none"
+              required
             />
+
+            {authMode === 'register' && (
+              <input
+                type="text"
+                value={authReferralCode}
+                onChange={(e) => setAuthReferralCode(e.target.value.toUpperCase())}
+                placeholder="Referral Code (Optional, e.g. FOOD12345)"
+                className="w-full bg-slate-800 border border-slate-700 px-3 py-2.5 rounded-xl outline-none uppercase font-mono"
+              />
+            )}
 
             <button
               type="submit"
